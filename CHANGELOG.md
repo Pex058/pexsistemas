@@ -5,6 +5,13 @@ Todas as alterações notáveis deste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.1.2] - 2026-12-08
+
+### Corrigido
+- **Banco Firestore `(default)`**: criado no projeto Firebase (`southamerica-east1`) e regras (`firestore.rules`) e índices (`firestore.indexes.json`) configurados em `firebase.json` e publicados, eliminando o travamento/timeout nas operações de salvar, carregar e excluir campanhas.
+- **Serviço de campanhas (`src/services/campaignService.ts`)**: adicionado timeout de proteção, corrigida a sincronização entre Firestore e `localStorage` ao excluir a última campanha e removido objeto `serverTimestamp()` do cache local.
+- **Gerador de campanhas (`src/components/UtmBuilder.tsx`)**: hidratação imediata via cache local, atualização instantânea da lista ao salvar/excluir sem recarregar do zero, proteção contra cliques duplos, feedback visual de cópia e confirmação inline de exclusão.
+
 ## [1.1.1] - 2026-10-24
 
 ### Alterado

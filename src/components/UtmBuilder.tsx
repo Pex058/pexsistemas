@@ -9,8 +9,16 @@ import {
   Trash2,
   Check,
   ExternalLink,
+  Loader2,
+  X,
 } from 'lucide-react';
-import { createCampaign, getAllCampaigns, deleteCampaign, CampaignItem } from '../services/campaignService';
+import {
+  createCampaign,
+  getAllCampaigns,
+  getLocalCampaigns,
+  deleteCampaign,
+  CampaignItem,
+} from '../services/campaignService';
 
 interface PresetItem {
   label: string;
@@ -33,7 +41,7 @@ export const UtmBuilder: React.FC = () => {
     if (typeof window !== 'undefined') {
       return window.location.origin;
     }
-    return 'https://sistemaspex-ae1b9.web.app';
+    return 'https://sistemaspex.web.app';
   });
 
   const [source, setSource] = useState('instagram_bio');
@@ -42,15 +50,20 @@ export const UtmBuilder: React.FC = () => {
   const [content, setContent] = useState('');
   const [title, setTitle] = useState('Instagram - Link na Bio');
   const [copyFeedback, setCopyFeedback] = useState(false);
+  const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState('');
-  const [savedCampaigns, setSavedCampaigns] = useState<CampaignItem[]>([]);
+  const [actionError, setActionError] = useState('');
+  const [savedCampaigns, setSavedCampaigns] = useState<CampaignItem[]>(() => getLocalCampaigns());
   const [loadingCampaigns, setLoadingCampaigns] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const generatedUrl = (() => {
     try {
-      const url = new URL(baseUrl || 'https://sistemaspex-ae1b9.web.app');
+      const url = new URL(baseUrl || 'https://sistemaspex.web.app');
       const cleanSrc = (source || 'direto').trim().toLowerCase().replace(/\s+/g, '_');
       const cleanCamp = (campaign || '').trim().toLowerCase().replace(/\s+/g, '_');
 
@@ -128,6 +141,18 @@ export const UtmBuilder: React.FC = () => {
     }
   }
 
+  async function handleCopyRowUrl(id: string | undefined, url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      if (id) {
+        setCopiedRowId(id);
+        setTimeout(() => setCopiedRowId((curr) => (curr === id ? null : curr)), 2000);
+      }
+    } catch {
+      prompt('Copie o link abaixo:', url);
+    }
+  }
+
   function handleDownloadQrCode() {
     if (!canvasRef.current) return;
     const link = document.createElement('a');
@@ -137,10 +162,15 @@ export const UtmBuilder: React.FC = () => {
   }
 
   async function handleSaveCampaign() {
+    if (isSaving) return;
+    setIsSaving(true);
+    setActionError('');
     setSaveStatus('Salvando...');
+
     try {
-      await createCampaign({
-        name: title || source,
+      const displayName = title || (campaign ? `${source} - ${campaign}` : source || 'Campanha');
+      const created = await createCampaign({
+        name: displayName,
         channel: source,
         url: generatedUrl,
         source,
@@ -148,19 +178,34 @@ export const UtmBuilder: React.FC = () => {
         campaign,
         content,
       });
+
+      setSavedCampaigns((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
       setSaveStatus('Salvo!');
       setTimeout(() => setSaveStatus(''), 2500);
-      loadCampaigns();
-    } catch {
-      setSaveStatus('Erro ao salvar');
+    } catch (err) {
+      console.error('Erro ao salvar campanha:', err);
+      setSaveStatus('');
+      setActionError('Não foi possível salvar a campanha. Tente novamente.');
+    } finally {
+      setIsSaving(false);
     }
   }
 
-  async function handleDeleteCampaign(id?: string) {
-    if (!id) return;
-    if (!window.confirm('Deseja realmente remover esta campanha salva?')) return;
-    await deleteCampaign(id);
-    loadCampaigns();
+  async function executeDeleteCampaign(id?: string) {
+    if (!id || deletingId) return;
+    setDeletingId(id);
+    setActionError('');
+
+    try {
+      await deleteCampaign(id);
+      setSavedCampaigns((prev) => prev.filter((item) => item.id !== id));
+      setConfirmDeleteId(null);
+    } catch (err) {
+      console.error('Erro ao excluir campanha:', err);
+      setActionError('Não foi possível excluir a campanha salva. Verifique sua conexão e tente novamente.');
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   return (
@@ -211,7 +256,10 @@ export const UtmBuilder: React.FC = () => {
               <input
                 type="text"
                 value={source}
-                onChange={(e) => setSource(e.target.value)}
+                onChange={(e) => {
+                  setSource(e.target.value);
+                  setTitle('');
+                }}
                 placeholder="ex: instagram_bio, panfleto"
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
               />
@@ -278,9 +326,14 @@ export const UtmBuilder: React.FC = () => {
               <button
                 type="button"
                 onClick={handleSaveCampaign}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs rounded-lg transition-all border border-slate-700"
+                disabled={isSaving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs rounded-lg transition-all border border-slate-700 disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <BookmarkPlus className="w-4 h-4 text-emerald-400" />
+                {isSaving ? (
+                  <Loader2 className="w-4 h-4 text-emerald-400 animate-spin" />
+                ) : (
+                  <BookmarkPlus className="w-4 h-4 text-emerald-400" />
+                )}
                 <span>{saveStatus || 'Salvar Campanha'}</span>
               </button>
 
@@ -326,20 +379,45 @@ export const UtmBuilder: React.FC = () => {
 
       {/* Tabela de Campanhas Salvas */}
       <div className="bg-[#0F172A] border border-slate-800 rounded-2xl p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="text-lg font-bold text-white">Campanhas Salvas</h4>
             <p className="text-xs text-slate-400 mt-0.5">
               Histórico das campanhas ativas e links gerados para seus canais.
             </p>
           </div>
-          <span className="text-xs text-slate-400 font-medium bg-slate-800 px-3 py-1 rounded-full">
-            {savedCampaigns.length} salvas
-          </span>
+          <div className="flex items-center gap-2">
+            {loadingCampaigns && savedCampaigns.length > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Sincronizando...</span>
+              </span>
+            )}
+            <span className="text-xs text-slate-400 font-medium bg-slate-800 px-3 py-1 rounded-full">
+              {savedCampaigns.length} salvas
+            </span>
+          </div>
         </div>
 
-        {loadingCampaigns ? (
-          <p className="text-xs text-slate-400 py-4">Carregando campanhas...</p>
+        {actionError && (
+          <div className="p-3 rounded-xl bg-red-950/40 border border-red-500/30 text-xs text-red-300 flex items-center justify-between gap-2">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError('')}
+              className="text-red-300 hover:text-white"
+              aria-label="Fechar aviso"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {loadingCampaigns && savedCampaigns.length === 0 ? (
+          <div className="flex items-center gap-2 text-xs text-slate-400 py-4">
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+            <span>Carregando campanhas...</span>
+          </div>
         ) : savedCampaigns.length === 0 ? (
           <p className="text-xs text-slate-500 py-6 text-center">
             Nenhuma campanha salva ainda. Gere seu primeiro link acima e clique em "Salvar Campanha".
@@ -356,36 +434,69 @@ export const UtmBuilder: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {savedCampaigns.map((camp) => (
-                  <tr key={camp.id} className="hover:bg-slate-800/30 transition-colors">
-                    <td className="py-3 px-3 font-semibold text-white">{camp.name || camp.channel}</td>
-                    <td className="py-3 px-3 font-mono text-emerald-400">{camp.source}</td>
-                    <td className="py-3 px-3 text-slate-400">{camp.campaign || '-'}</td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(camp.url);
-                            alert('Link copiado com sucesso!');
-                          }}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
-                          title="Copiar Link"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCampaign(camp.id)}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/50 text-slate-400 hover:text-red-400 transition-colors"
-                          title="Excluir"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {savedCampaigns.map((camp) => {
+                  const isConfirming = confirmDeleteId === camp.id;
+                  const isDeleting = deletingId === camp.id;
+                  const isCopied = copiedRowId === camp.id;
+
+                  return (
+                    <tr key={camp.id} className="hover:bg-slate-800/30 transition-colors">
+                      <td className="py-3 px-3 font-semibold text-white">{camp.name || camp.channel}</td>
+                      <td className="py-3 px-3 font-mono text-emerald-400">{camp.source}</td>
+                      <td className="py-3 px-3 text-slate-400">{camp.campaign || '-'}</td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyRowUrl(camp.id, camp.url)}
+                            className={`p-1.5 rounded-lg transition-colors ${
+                              isCopied
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white'
+                            }`}
+                            title={isCopied ? 'Link copiado!' : 'Copiar Link'}
+                          >
+                            {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+
+                          {isConfirming ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => executeDeleteCampaign(camp.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white font-semibold transition-colors disabled:opacity-60"
+                              >
+                                {isDeleting ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : null}
+                                <span>{isDeleting ? 'Excluindo...' : 'Confirmar'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors disabled:opacity-60"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!camp.id || isDeleting}
+                              onClick={() => setConfirmDeleteId(camp.id || null)}
+                              className="p-1.5 rounded-lg bg-slate-800 hover:bg-red-950/50 text-slate-400 hover:text-red-400 transition-colors disabled:opacity-50"
+                              title="Excluir"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

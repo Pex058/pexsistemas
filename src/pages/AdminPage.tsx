@@ -185,7 +185,7 @@ export const AdminPage: React.FC = () => {
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                   Analytics & Controle
                 </span>
-                <span className="text-xs text-slate-500 font-mono">v1.1.0</span>
+                <span className="text-xs text-slate-500 font-mono">v1.1.2</span>
               </div>
               <p className="text-xs text-slate-400">
                 Acessos reais, tráfego filtrado contra robôs e conversão de campanhas.
